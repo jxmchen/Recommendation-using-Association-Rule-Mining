@@ -1,0 +1,68 @@
+# Settings for every stage. docs/analysis_plan.md explains each choice; the
+# values below were fixed before the data was downloaded.
+
+[run]
+seed = 2011
+
+[data]
+# UCI Online Retail II covers 2009-12-01 to 2011-12-09.
+first_day = "2009-12-01"
+last_day = "2011-12-09"
+# Lines dated outside these days (inclusive) are dropped.
+# Stock codes of real products (a full match after upper-casing): five digits,
+# then up to two letters for a variant (e.g. 85123A). Postage, fees, discounts, samples and manual
+# adjustments (POST, DOT, M, D, BANK CHARGES, AMAZONFEE, ...) don't match.
+product_code_pattern = "^[0-9]{5}[A-Z]{0,2}$"
+# Lines with more units than this are kept but flagged as wholesale-sized; a
+# sensitivity analysis re-scores the test without baskets that have one.
+bulk_quantity = 1000
+
+[split]
+# Half-open periods [start, end). Development mines on [train_start,
+# validation_start) and chooses thresholds on [validation_start, test_start).
+# The final model mines on [train_start, test_start) and is scored once on
+# [test_start, test_end).
+train_start = "2009-12-01"
+validation_start = "2011-06-01"
+test_start = "2011-09-01"
+test_end = "2011-12-10"
+
+[stability]
+# Rules mined in two seasonally matched windows, [start, end), are compared.
+early_start = "2009-12-01"
+early_end = "2010-09-01"
+late_start = "2010-12-01"
+late_end = "2011-09-01"
+
+[mine]
+# Thresholds tried in development; the pair with the best validation hit rate
+# at primary_k is used for the test. Hit rates within tie_tolerance of the best
+# count as tied; ties go to the higher support, then the higher confidence.
+min_supports = [0.002, 0.005, 0.01, 0.02]
+min_confidences = [0.1, 0.2, 0.3, 0.4, 0.5]
+# The 2020 notebook's thresholds, reported for comparison.
+support_2020 = 0.01
+confidence_2020 = 0.4
+# Largest itemset (antecedent plus consequent).
+max_len = 3
+# Rules are kept only if a one-sided Fisher test against independence passes
+# at this Benjamini-Hochberg false discovery rate.
+fdr = 0.05
+tie_tolerance = 0.001
+
+[evaluate]
+# List lengths scored; primary_k carries the verdict.
+ks = [1, 3, 5, 10]
+primary_k = 5
+# Window of the "recent popularity" baseline, in days before the period scored.
+recent_days = 90
+# Customer-cluster bootstrap of the hit-rate differences.
+bootstrap = 2000
+confidence = 0.95
+
+[value]
+# Sizing an A/B test of suggestions (customers randomised), from final-train
+# orders: rises in revenue per order to detect, power and two-sided level.
+effects = [0.01, 0.02, 0.05]
+power = 0.8
+alpha = 0.05

@@ -1,7 +1,21 @@
-# Recommendation-using-Association-Rule-Mining
+# Recommendation using association rule mining
 
-In this project, I explored the Association Rule Mining to find out the patterns of grocery shopping carts. In the end, the results can be leveraged to suggest business actionable insights to lead potential changes.
+*Being rebuilt. This page will be rewritten around the results once they exist.*
 
+Would "customers who bought this also bought" suggestions mined as association rules have worked for an online retailer? This project mines rules from two years of orders of a UK online giftware retailer ([UCI Online Retail II](https://archive.ics.uci.edu/dataset/502/online+retail+ii)) and tests them on the orders that came after, against simply suggesting the best-sellers.
 
-Here is the link to the package of the Association Rule
-http://rasbt.github.io/mlxtend/user_guide/frequent_patterns/association_rules/
+The test was fixed in the [analysis plan](docs/analysis_plan.md) before the data was downloaded. The 2020 version of this project, a course assignment, is kept unchanged in [`original-2020/`](original-2020/), with a review of what the rebuild fixes.
+
+## Run it
+
+Needs [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync
+uv run arm config
+uv run pytest
+```
+
+## License
+
+MIT. The data is © its creator under CC BY 4.0 and isn't included here.
