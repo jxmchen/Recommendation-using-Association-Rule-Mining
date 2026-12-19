@@ -9,6 +9,6 @@ __pycache__/
 .pytest_cache/
 .ipynb_checkpoints/
 # downloaded data, saved results and run records (rebuilt by `uv run arm all`)
-data/
+/data/
 # Secrets
 .env

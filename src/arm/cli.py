@@ -13,7 +13,10 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from . import config, store
+import polars as pl
+
+from . import config, describe, store, tracking
+from .data import DataError, checks, clean, download
 
 Command = Callable[[config.Config, argparse.Namespace], int]
 
@@ -23,8 +26,99 @@ def _cmd_config(cfg: config.Config, _: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_download(cfg: config.Config, args: argparse.Namespace) -> int:
+    with tracking.track("download", cfg) as run:
+        run.inputs = download.download(force=args.force)
+    for name, digest in run.inputs.items():
+        print(f"{name}: sha256 {digest[:12]}...")
+    print(f"-> {download.raw_dir()}")
+    return 0
+
+
+def _cmd_data(cfg: config.Config, _: argparse.Namespace) -> int:
+    with tracking.track("data", cfg) as run:
+        run.inputs = download.download()  # fetches only if missing or changed
+        raw = pl.read_parquet(download.raw_dir() / download.LINES_NAME)
+        c = clean.clean(raw, cfg)
+        baskets = clean.baskets(c.lines)
+        found = checks.run(c, baskets, cfg, expected_raw=checks.EXPECTED_RAW_LINES)
+        run.log(checks=[k.name for k in found], failed=[k.name for k in checks.failed(found)])
+        # saved only if no fatal check failed, so no later stage reads failed data
+        checks.enforce(found)
+        path = store.save(
+            "data",
+            cfg,
+            {
+                "lines": c.lines.select(
+                    "invoice", "code", "description", "day", "quantity", "price", "bulk"
+                ),
+                "baskets": baskets.drop("n_times", "n_days", "n_customers", "n_countries"),
+                "funnel": c.funnel,
+                "non_products": c.non_products,
+                "checks": checks.table(found),
+            },
+            c.notes,
+            inputs=run.inputs,
+        )
+        run.output(path)
+        run.log(baskets=baskets.height, kept_lines=c.lines.height)
+    passed = sum(k.ok for k in found)
+    print(
+        f"{c.lines.height:,} of {c.notes['raw_lines']:,} lines kept, {baskets.height:,} "
+        f"baskets; {passed} of {len(found)} checks passed"
+    )
+    for k in found:
+        if not k.fatal:
+            print(f"  note: {k.name}: {k.detail}")
+    return 0
+
+
+def _data(cfg: config.Config, run: tracking.Run) -> store.Results:
+    """The cleaned tables, refused if the data on disk changed since they were built."""
+    run.inputs = download.checksums()
+    return store.load("data", cfg, inputs=run.inputs)
+
+
+def _cmd_describe(cfg: config.Config, _: argparse.Namespace) -> int:
+    with tracking.track("describe", cfg) as run:
+        b = _data(cfg, run).tables["baskets"]
+        facts = describe.facts(b, cfg)
+        periods = describe.period_table(b, cfg)
+        path = store.save(
+            "describe",
+            cfg,
+            {
+                "periods": periods,
+                "sizes": describe.sizes(b),
+                "weekly": describe.weekly(b),
+                "popularity": describe.popularity(
+                    clean.in_period(b, cfg.split.periods()["final_train"])
+                ),
+                "countries": describe.countries(b),
+            },
+            facts,
+            inputs=run.inputs,
+        )
+        run.output(path)
+        run.log(baskets=facts["baskets"], items=facts["items"])
+    print(
+        f"{facts['baskets']:,} baskets, {facts['items']:,} items, {facts['customers']:,} "
+        f"customers in {facts['countries']} countries"
+    )
+    for row in periods.iter_rows(named=True):
+        print(
+            f"  {row['period']}: {row['baskets']:,} baskets ({row['scored_baskets']:,} with 2+ "
+            f"items), median {row['median_basket_items']:.0f} items"
+        )
+    print(
+        f"  test items never seen in final train: {facts['test_new']['new_item_share']:.1%} "
+        "of item slots"
+    )
+    return 0
+
+
 # Stages run by `arm all`, in order.
-PIPELINE: tuple[str, ...] = ()
+PIPELINE: tuple[str, ...] = ("data", "describe")
 
 
 def _cmd_all(cfg: config.Config, args: argparse.Namespace) -> int:
@@ -38,6 +132,9 @@ def _cmd_all(cfg: config.Config, args: argparse.Namespace) -> int:
 
 STAGES: dict[str, tuple[Command, str]] = {
     "config": (_cmd_config, "print the resolved settings"),
+    "download": (_cmd_download, "fetch UCI Online Retail II and check its checksum"),
+    "data": (_cmd_data, "clean the lines into baskets and check them"),
+    "describe": (_cmd_describe, "basket sizes, volume, popularity and periods"),
     "all": (_cmd_all, "run every stage in order"),
 }
 
@@ -50,7 +147,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--config", type=Path, default=config.CONFIG_FILE, help="settings file")
     sub = p.add_subparsers(dest="stage", required=True, metavar="stage")
     for name, (_, help_text) in STAGES.items():
-        sub.add_parser(name, help=help_text)
+        sp = sub.add_parser(name, help=help_text)
+        if name == "download":
+            sp.add_argument("--force", action="store_true", help="download again")
     return p
 
 
@@ -59,7 +158,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         cfg = config.load(args.config)
         return STAGES[args.stage][0](cfg, args)
-    except (config.ConfigError, store.StaleResultsError, OSError, ValueError) as e:
+    except (config.ConfigError, store.StaleResultsError, DataError, OSError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 

@@ -113,4 +113,4 @@ Also reported for each method: coverage (the share of queries that get at least 
 
 ## Deviations
 
-None yet.
+**1. Invoices in both sheets; baskets dated by their first line (2026-12-18, step 2, before any mining).** The workbook has one sheet per year, and both sheets hold 1 to 9 December 2010: 1,088 invoices (22,523 lines) appear in both, with identical lines. Each is kept once, so its items and revenue count once; the data stage refuses the file if any copy differs. Also, 82 invoices have lines stamped 1 to 9 minutes apart, none across midnight, so each basket is dated by its first line; no basket changes period because of it. The list of non-product codes that may inform the product pattern uses only lines dated before the test period. Neither was foreseen in section 3; neither depends on what sells together.

@@ -6,6 +6,7 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.13"
 dependencies = [
+    "fastexcel>=0.22.0",
     "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "polars>=2.2.0",
@@ -56,4 +57,5 @@ dev = [
     "mypy>=2.5.0",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
+    "xlsxwriter>=3.3.6",
 ]

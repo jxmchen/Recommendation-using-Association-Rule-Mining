@@ -12,7 +12,7 @@ Needs [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-uv run arm config
+uv run arm all      # downloads the data (45 MB) on first run, then every stage
 uv run pytest
 ```
 
