@@ -66,3 +66,6 @@ confidence = 0.95
 effects = [0.01, 0.02, 0.05]
 power = 0.8
 alpha = 0.05
+# Post hoc (deviation 3): the same sizing from the last window_days of final
+# train only, closer to the length of a real test.
+window_days = 91

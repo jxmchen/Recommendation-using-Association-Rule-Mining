@@ -104,6 +104,7 @@ class ValueConfig:
     effects: tuple[float, ...]
     power: float
     alpha: float
+    window_days: int
 
 
 @dataclass(frozen=True)
@@ -268,6 +269,7 @@ def _check_ranges(cfg: Config) -> None:
             ),
             (not 0.5 <= v.power < 1, "[value] power must be in [0.5, 1)"),
             (not 0 < v.alpha < 0.5, "[value] alpha must be in (0, 0.5)"),
+            (not 28 <= v.window_days <= 365, "[value] window_days must be 28 to 365"),
             (
                 any(len(set(v)) != len(v) for v in grids),
                 "lists can't repeat a value",

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import polars as pl
 
-from . import config, describe, mine, store, tracking
+from . import config, describe, evaluate, mine, store, tracking
 from .data import DataError, checks, clean, download
 
 Command = Callable[[config.Config, argparse.Namespace], int]
@@ -138,8 +138,35 @@ def _cmd_mine(cfg: config.Config, _: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_evaluate(cfg: config.Config, _: argparse.Namespace) -> int:
+    with tracking.track("evaluate", cfg) as run:
+        b = _data(cfg, run).tables["baskets"]
+        rules_table = store.load("mine", cfg, inputs=run.inputs).tables["rules"]
+        tables, facts = evaluate.run(b, rules_table, cfg)
+        path = store.save("evaluate", cfg, tables, facts, inputs=run.inputs)
+        run.output(path)
+        run.log(h1=facts["h1"], chosen=facts["chosen"])
+    k = cfg.evaluate.primary_k
+    ch = facts["chosen"]
+    print(
+        f"chosen on validation: support {ch['min_support']:g}, confidence "
+        f"{ch['min_confidence']:g}; {facts['rules_tested']:,} rules tested"
+    )
+    for name in evaluate.METHODS:
+        print(f"  test hit rate@{k} {name}: {facts['test'][f'{name}@{k}']:.4f}")
+    ab = facts["ab_test"]["post_hoc_window"]["raw"]["customers_per_arm"]
+    print(f"  A/B test, customers per arm (3-month window, post hoc): {ab}")
+    h = facts["h1"]
+    verdict = "holds" if facts["h1_holds"] else "not shown"
+    print(
+        f"H1 (rules then best-sellers - best-sellers, hit rate@{k}): {h['estimate']:+.4f} "
+        f"[{h['low']:+.4f}, {h['high']:+.4f}] -> {verdict}"
+    )
+    return 0
+
+
 # Stages run by `arm all`, in order.
-PIPELINE: tuple[str, ...] = ("data", "describe", "mine")
+PIPELINE: tuple[str, ...] = ("data", "describe", "mine", "evaluate")
 
 
 def _cmd_all(cfg: config.Config, args: argparse.Namespace) -> int:
@@ -157,6 +184,7 @@ STAGES: dict[str, tuple[Command, str]] = {
     "data": (_cmd_data, "clean the lines into baskets and check them"),
     "describe": (_cmd_describe, "basket sizes, volume, popularity and periods"),
     "mine": (_cmd_mine, "itemsets and rules for every period and threshold"),
+    "evaluate": (_cmd_evaluate, "choose thresholds on validation, then the pre-registered test"),
     "all": (_cmd_all, "run every stage in order"),
 }
 
