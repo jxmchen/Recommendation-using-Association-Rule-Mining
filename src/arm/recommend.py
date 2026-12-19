@@ -19,6 +19,12 @@ Methods (all built from the training baskets only):
   that fire for y; may list fewer than k items;
 - rules_fill: the rules' list, then popularity for the remaining places.
 
+Added after the test (deviation 4), descriptive only:
+
+- bought_with_max: score(j) = the highest count(q, j) / count(q) over query
+  items q; ties go to the more popular item. A one-item rule list with no
+  thresholds and no significance test.
+
 Items never sold in training can't be suggested, so hiding one is always a miss.
 """
 
@@ -171,6 +177,35 @@ def baseline_positions(
         better = (score > own + EPS) | ((np.abs(score - own) <= EPS) & (out_rank < tr.rank[item]))
         pos[i] = int(better.sum())
     return Positions(out["popularity"], out["recent"], pos, covered)
+
+
+def max_pair_positions(hidden: np.ndarray, basket: np.ndarray, tr: Training) -> np.ndarray:
+    """Positions for bought_with_max. Hiding h removes h's row from the maximum, so each
+    column keeps its best and second-best row; ties go to the more popular item."""
+    pos = np.full(len(hidden), NONE, dtype=np.int64)
+    in_b = np.zeros(tr.n, dtype=bool)
+    in_b[basket] = True
+    outside = ~in_b
+    if len(basket):
+        rows = tr.pair[basket].toarray()
+        top_row = rows.argmax(axis=0)
+        top = rows.max(axis=0)
+        second = np.sort(rows, axis=0)[-2] if len(basket) > 1 else np.zeros(tr.n)
+    else:
+        top_row = np.full(tr.n, -1)
+        top = second = np.zeros(tr.n)
+    row_of = {int(b): i for i, b in enumerate(basket)}
+    out_rank = tr.rank[outside]
+    for i, item in enumerate(hidden):
+        if item < 0:
+            continue
+        r = row_of[int(item)]
+        score = np.where(top_row == r, second, top)
+        own = score[item]
+        s = score[outside]
+        better = (s > own + EPS) | ((np.abs(s - own) <= EPS) & (out_rank < tr.rank[item]))
+        pos[i] = int(better.sum())
+    return pos
 
 
 @dataclass(frozen=True)

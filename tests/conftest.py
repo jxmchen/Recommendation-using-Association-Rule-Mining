@@ -14,6 +14,8 @@ def _outputs_in_tmp(
     """Run records, data and saved results from tests never land in the project's data/."""
     monkeypatch.setattr(config, "RUNS_DIR", tmp_path_factory.mktemp("runs"))
     monkeypatch.setattr(config, "DATA_DIR", tmp_path_factory.mktemp("data"))
+    # the committed docs/ is read by tests but never written by them
+    monkeypatch.setattr(config, "REPORT_DIR", tmp_path_factory.mktemp("docs"))
 
 
 @pytest.fixture(autouse=True)

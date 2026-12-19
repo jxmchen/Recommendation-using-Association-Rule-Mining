@@ -22,6 +22,7 @@ CONFIG_FILE = Path(os.environ.get("ARM_CONFIG", PROJECT_ROOT / "configs" / "defa
 DATA_DIR = Path(os.environ.get("ARM_DATA_DIR", PROJECT_ROOT / "data"))
 RUNS_DIR = DATA_DIR / "runs"
 DOCS_DIR = PROJECT_ROOT / "docs"
+REPORT_DIR = DOCS_DIR  # where `arm report` writes by default; tests point it elsewhere
 # The dates UCI Online Retail II covers.
 DATA_START = date(2009, 12, 1)
 DATA_END = date(2011, 12, 9)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import polars as pl
 import pytest
@@ -41,11 +42,13 @@ def test_period_table_matches_the_config() -> None:
 
 
 def test_the_pipeline_runs_on_synthetic_data(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     rawdata.install(monkeypatch)
     monkeypatch.setattr("arm.data.checks.EXPECTED_RAW_LINES", rawdata.raw_frame().height)
-    assert cli.main(["all"]) == 0
+    assert cli.main(["all", "--out", str(tmp_path)]) == 0
+    assert (tmp_path / "results.md").exists()
+    assert len(list((tmp_path / "figures").glob("*.png"))) == 12
     out = capsys.readouterr().out
     assert "10 baskets" in out
     cfg = config.load()

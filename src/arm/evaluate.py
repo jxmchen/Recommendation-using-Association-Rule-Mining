@@ -21,6 +21,13 @@ from .data.clean import in_period
 
 METHODS = ("popularity", "recent", "bought_with", "rules", "rules_fill", "rules_2020_fill")
 RULE_METHODS = ("rules", "rules_fill")
+# Added after the test was scored (deviation 4): descriptive, no verdicts.
+POST_HOC = ("bought_with_max", "rules_single_fill")
+
+
+def stem(code: str) -> str:
+    """The 5-digit product number; letters after it mark variants (colours, designs)."""
+    return code[:5]
 
 
 def scored_baskets(b: pl.DataFrame) -> pl.DataFrame:
@@ -56,19 +63,28 @@ def score_period(
         cols.setdefault(name, []).append(values)
 
     s = scored_baskets(scored)
+    k0 = cfg.evaluate.primary_k
     for items in s["items"].to_list():
         hidden = np.array([tr.index.get(c, -1) for c in items], dtype=np.int64)
         basket = np.unique(hidden[hidden >= 0])
+        stems = [stem(c) for c in items]
+        # another variant of the hidden item's product is in the query
+        variant = np.array([stems.count(x) > 1 for x in stems])
+        add("variant_share", float(variant.mean()))
         add("new_item_share", float((hidden < 0).mean()))
         add("all_new_query_share", float(_all_new_queries(hidden)))
         add("n_new", float((hidden < 0).sum()))
         add("n_all_new_queries", float(round(_all_new_queries(hidden) * len(hidden))))
         if baselines:
             pos = recommend.baseline_positions(hidden, basket, tr, recent)
-            for name in ("popularity", "recent", "bought_with"):
-                position = getattr(pos, name)
+            positions = {
+                name: getattr(pos, name) for name in ("popularity", "recent", "bought_with")
+            }
+            positions["bought_with_max"] = recommend.max_pair_positions(hidden, basket, tr)
+            for name, position in positions.items():
                 for k in ks:
                     add(f"{name}@{k}", float((position < k).mean()))
+                add(f"{name}_variant@{k0}", float(((position < k0) & variant).mean()))
             add("bought_with_coverage", float(pos.bought_with_covered.mean()))
         for name, rs in prepared.items():
             rp = recommend.rule_positions(hidden, basket, tr, rs)
@@ -77,6 +93,7 @@ def score_period(
                 add(f"{name}@{k}", float((rp.rules < k).mean()))
                 add(f"{name}_fill@{k}", float((fill < k).mean()))
             add(f"{name}_coverage", float((rp.length > 0).mean()))
+            add(f"{name}_fill_variant@{k0}", float(((fill < k0) & variant).mean()))
     keep = ["invoice", "day", "customer", "bulk", "n_items"]
     return s.select(keep).with_columns(**{k: pl.Series(v) for k, v in cols.items()})
 
@@ -215,6 +232,20 @@ def comparisons(scores: pl.DataFrame, cfg: config.Config) -> pl.DataFrame:
             **r,
         }
     )
+    if f"rules_single_fill@{k}" in scores.columns:  # deviation 4, descriptive
+        for a, b in (("rules_fill", "bought_with_max"), ("rules_single_fill", "rules_fill")):
+            r = paired(
+                scores[f"{a}@{k}"].to_numpy(),
+                scores[f"{b}@{k}"].to_numpy(),
+                groups,
+                weights,
+                e.confidence,
+            )
+            # post hoc: no verdict
+            rows.append(
+                {"role": "post_hoc", "method": a, "against": b, "k": k, **r}
+                | {"interval_above_zero": None}
+            )
     return pl.DataFrame(rows)
 
 
@@ -224,7 +255,11 @@ def by_month(scores: pl.DataFrame, cfg: config.Config) -> pl.DataFrame:
         scores.group_by(month=pl.col("day").dt.truncate("1mo"))
         .agg(
             baskets=pl.len(),
-            **{m: pl.col(f"{m}@{k}").mean() for m in METHODS},
+            **{
+                m: pl.col(f"{m}@{k}").mean()
+                for m in METHODS + POST_HOC
+                if f"{m}@{k}" in scores.columns
+            },
         )
         .sort("month")
     )
@@ -252,6 +287,10 @@ def stability(rules_table: pl.DataFrame, s: float, c: float, cfg: config.Config)
     }
 
 
+def _single(rules: pl.DataFrame) -> pl.DataFrame:
+    return rules.filter(pl.col("antecedent").list.len() == 1)
+
+
 def run(
     baskets: pl.DataFrame, rules_table: pl.DataFrame, cfg: config.Config
 ) -> tuple[dict[str, pl.DataFrame], dict[str, Any]]:
@@ -268,9 +307,20 @@ def run(
         dev_train, in_period(baskets, p["validation"]), cells, p["validation"][0], cfg
     )
     s, c, grid_table = choose(validation, cfg, [r.height for r in cells.values()])
+    # deviation 4 (post hoc): the chosen dev rules with one-item antecedents only
+    dev_rules = cells[cell_name(grid(cfg).index((s, c)))]
+    validation_post = score_period(
+        dev_train,
+        in_period(baskets, p["validation"]),
+        {"rules": dev_rules, "rules_single": _single(dev_rules)},
+        p["validation"][0],
+        cfg,
+    )
     # the test: rules mined on final_train at the chosen thresholds, scored once
+    final_rules = mine.select(rules_table, "final_train", s, c, fdr=fdr, floor=floor)
     sets = {
-        "rules": mine.select(rules_table, "final_train", s, c, fdr=fdr, floor=floor),
+        "rules": final_rules,
+        "rules_single": _single(final_rules),
         "rules_2020": mine.select(
             rules_table,
             "final_train",
@@ -287,6 +337,7 @@ def run(
     primary = comp.filter(pl.col("role") == "primary").row(0, named=True)
     validation_rates = {k: v for k, v in hit_rates(validation).items() if not k.startswith("cell")}
     facts = {
+        "primary_k": cfg.evaluate.primary_k,
         "chosen": {"min_support": s, "min_confidence": c},
         "rules_tested": sets["rules"].height,
         "rules_2020": sets["rules_2020"].height,
@@ -296,6 +347,10 @@ def run(
         "h1_holds": primary["interval_above_zero"],
         "stability": stability(rules_table, s, c, cfg),
         "ab_test": value.run(in_period(baskets, p["final_train"]), cfg),
+        "post_hoc": {
+            "rules_single": sets["rules_single"].height,
+            "validation": hit_rates(validation_post),
+        },
     }
     return {
         "grid": grid_table,

@@ -47,6 +47,11 @@ def _lists(
     rec = sorted([c for c in pop if c in recent_count], key=lambda c: (-recent_count[c], c))
     score = {c: sum(together.get((q, c), 0) / count[q] for q in query if q in count) for c in pop}
     bought = sorted(pop, key=lambda c: (-round(score[c], 12), rank[c]))
+    top = {
+        c: max((together.get((q, c), 0) / count[q] for q in query if q in count), default=0.0)
+        for c in pop
+    }
+    bought_max = sorted(pop, key=lambda c: (-round(top[c], 12), rank[c]))
     best: dict[str, tuple[float, float]] = {}
     for r in rules.iter_rows(named=True):
         if set(r["antecedent"]) <= query and r["consequent"] not in query:
@@ -56,7 +61,14 @@ def _lists(
                 best[y] = key
     ruled = sorted(best, key=lambda c: (-best[c][0], -best[c][1], rank[c]))
     fill = ruled + [c for c in pop if c not in best]
-    return {"popularity": pop, "recent": rec, "bought_with": bought, "rules": ruled, "fill": fill}
+    return {
+        "popularity": pop,
+        "recent": rec,
+        "bought_with": bought,
+        "bought_with_max": bought_max,
+        "rules": ruled,
+        "fill": fill,
+    }
 
 
 def _position(lst: list[str], item: str) -> int:
@@ -81,11 +93,13 @@ def test_positions_match_lists_built_one_by_one(seed: int, support: float, conf:
         pos = recommend.baseline_positions(hidden, basket, tr, recent)
         rp = recommend.rule_positions(hidden, basket, tr, rs)
         fill = recommend.fill_position(rp)
+        top = recommend.max_pair_positions(hidden, basket, tr)
         for i, h in enumerate(items):
             lists = _lists(set(items) - {h}, train, train[-60:], rules)
             assert pos.popularity[i] == _position(lists["popularity"], h)
             assert pos.recent[i] == _position(lists["recent"], h)
             assert pos.bought_with[i] == _position(lists["bought_with"], h), (items, h)
+            assert top[i] == _position(lists["bought_with_max"], h), (items, h)
             assert rp.rules[i] == _position(lists["rules"], h), (items, h)
             assert rp.length[i] == len(lists["rules"]), (items, h)
             assert fill[i] == _position(lists["fill"], h), (items, h)
@@ -101,3 +115,15 @@ def test_a_planted_rule_finds_its_item() -> None:
     hidden = np.array([tr.index["A"], tr.index["B"]])
     rp = recommend.rule_positions(hidden, np.sort(hidden), tr, rs)
     assert rp.rules.tolist() == [0, 0]  # B -> A (confidence 1) and A -> B (0.8) are on top
+
+
+def test_bought_with_max_uses_the_second_best_row_when_the_best_is_hidden() -> None:
+    # P(C|A) = P(C|B) = 1, so A and B tie for C's top score
+    train = [["A", "C"], ["B", "C"], ["D"], ["D"], ["D"]]
+    tr = recommend.training(pl.Series(train))
+    basket = np.array(sorted(tr.index[c] for c in ("A", "B", "C")))
+    hidden = np.array([tr.index[c] for c in ("A", "B", "C")])
+    pos = recommend.max_pair_positions(hidden, basket, tr)
+    assert pos[2] == 0  # hiding C: A and B both point at it with share 1
+    # hiding A: query {B, C}; P(A|C) = 0.5 is the highest score left, so A is first
+    assert pos[0] == 0

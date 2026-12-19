@@ -165,8 +165,22 @@ def _cmd_evaluate(cfg: config.Config, _: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_report(cfg: config.Config, args: argparse.Namespace) -> int:
+    from .report import figures, results
+
+    out = args.out if getattr(args, "out", None) else config.REPORT_DIR
+    inputs = download.checksums()
+    saved = {
+        name: store.load(name, cfg, inputs=inputs) for name in ("data", "describe", "evaluate")
+    }
+    paths = figures.draw_all(saved, out / "figures")
+    (out / "results.md").write_text(results.render(saved, cfg), encoding="utf-8")
+    print(f"{len(paths)} figures -> {out / 'figures'}; results -> {out / 'results.md'}")
+    return 0
+
+
 # Stages run by `arm all`, in order.
-PIPELINE: tuple[str, ...] = ("data", "describe", "mine", "evaluate")
+PIPELINE: tuple[str, ...] = ("data", "describe", "mine", "evaluate", "report")
 
 
 def _cmd_all(cfg: config.Config, args: argparse.Namespace) -> int:
@@ -185,6 +199,7 @@ STAGES: dict[str, tuple[Command, str]] = {
     "describe": (_cmd_describe, "basket sizes, volume, popularity and periods"),
     "mine": (_cmd_mine, "itemsets and rules for every period and threshold"),
     "evaluate": (_cmd_evaluate, "choose thresholds on validation, then the pre-registered test"),
+    "report": (_cmd_report, "figures (light and dark) and docs/results.md"),
     "all": (_cmd_all, "run every stage in order"),
 }
 
@@ -200,6 +215,10 @@ def parser() -> argparse.ArgumentParser:
         sp = sub.add_parser(name, help=help_text)
         if name == "download":
             sp.add_argument("--force", action="store_true", help="download again")
+        if name in {"report", "all"}:
+            sp.add_argument(
+                "--out", type=Path, help="write the report here instead of docs/ (tests use this)"
+            )
     return p
 
 

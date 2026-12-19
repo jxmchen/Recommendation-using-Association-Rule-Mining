@@ -128,6 +128,7 @@ def test_score_period_by_hand() -> None:
     assert s3["n_all_new_queries"] == 1  # hiding B leaves only NEW
     # recent window [start - 90 days, start): 2011-06-03 is inside, 2011-06-02 isn't
     assert s3["recent@1"] == 0.0  # B isn't in the recent baskets at all
+    assert s1["variant_share"] == 0.0
     pooled = evaluate.pooled_shares(out)
     assert pooled["new_item_share_pooled"] == pytest.approx(1 / 4)
 
@@ -178,3 +179,26 @@ def test_by_month_averages_baskets() -> None:
     t = evaluate.by_month(scores, cfg)
     assert t["baskets"].to_list() == [2, 1]
     assert t["rules_fill"].to_list() == [0.5, 0.5]
+
+
+def test_variants_share_a_five_digit_stem() -> None:
+    cfg = config.load()
+    start = _day("2011-09-01")
+    train = pl.DataFrame(
+        {"day": [_day("2011-01-01")] * 3, "items": [["22423A", "22423B"], ["22423A"], ["85123"]]}
+    )
+    scored = pl.DataFrame(
+        {
+            "invoice": ["s"],
+            "day": [start],
+            "customer": ["1"],
+            "bulk": [False],
+            "n_items": [3],
+            "items": [["22423A", "22423B", "85123"]],
+        }
+    )
+    out = evaluate.score_period(train, scored, {}, start, cfg).row(0, named=True)
+    assert out["variant_share"] == pytest.approx(2 / 3)
+    # hiding 22423B: 22423A in the query points at it; a hit that is also a variant
+    assert out["bought_with_max_variant@5"] <= out["bought_with_max@5"]
+    assert out["bought_with_max_variant@5"] == pytest.approx(2 / 3)
