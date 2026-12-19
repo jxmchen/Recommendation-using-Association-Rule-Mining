@@ -92,7 +92,7 @@ def test_invalid_toml_is_a_config_error(tmp_path: Path) -> None:
         ("effects = [0.01, 0.02, 0.05]", "effects = [0.01, 1.5]", "effects must be in"),
         ("tie_tolerance = 0.001", "tie_tolerance = -0.1", "tie_tolerance"),
         ("primary_k = 5", "primary_k = 4", "primary_k must be one of ks"),
-        ("max_len = 3", "max_len = 1", "max_len must be 2 to 4"),
+        ("max_len = 3", "max_len = 1", "max_len must be 2 or 3"),
         ("fdr = 0.05", "fdr = 1.5", "fdr must be in"),
         ("bootstrap = 2000", "bootstrap = 10", "at least 100"),
         ("min_supports = [0.002, 0.005, 0.01, 0.02]", "min_supports = [0.0, 0.01]", "(0, 1)"),

@@ -31,6 +31,10 @@ def test_a_folder_as_config_is_a_clean_error(
     assert capsys.readouterr().err.startswith("error:")
 
 
-def test_all_runs_the_pipeline(capsys: pytest.CaptureFixture[str]) -> None:
+def test_all_runs_each_stage_in_order(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # offline: the real stages run in tests/test_describe.py on synthetic data
+    monkeypatch.setattr(cli, "PIPELINE", ("config", "config"))
     assert cli.main(["all"]) == 0
-    assert capsys.readouterr().out.count("== ") == len(cli.PIPELINE)
+    assert capsys.readouterr().out.count("== config") == 2

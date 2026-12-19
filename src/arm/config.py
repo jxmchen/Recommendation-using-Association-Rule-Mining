@@ -254,7 +254,7 @@ def _check_ranges(cfg: Config) -> None:
             ),
             (not 0 < m.support_2020 < 1, "[mine] support_2020 must be in (0, 1)"),
             (not 0 < m.confidence_2020 < 1, "[mine] confidence_2020 must be in (0, 1)"),
-            (not 2 <= m.max_len <= 4, "[mine] max_len must be 2 to 4"),
+            (not 2 <= m.max_len <= 3, "[mine] max_len must be 2 or 3"),
             (not 0 < m.fdr < 1, "[mine] fdr must be in (0, 1)"),
             (not 0 <= m.tie_tolerance < 0.05, "[mine] tie_tolerance must be in [0, 0.05)"),
             (not e.ks or not all(1 <= k <= 50 for k in e.ks), "[evaluate] ks must be 1 to 50"),

@@ -14,3 +14,16 @@ def _outputs_in_tmp(
     """Run records, data and saved results from tests never land in the project's data/."""
     monkeypatch.setattr(config, "RUNS_DIR", tmp_path_factory.mktemp("runs"))
     monkeypatch.setattr(config, "DATA_DIR", tmp_path_factory.mktemp("data"))
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test downloads anything: the real file is fetched only by `arm download`."""
+    import socket
+    import urllib.request
+
+    def refuse(*_: object) -> None:
+        raise RuntimeError("tests must not use the network")
+
+    monkeypatch.setattr(urllib.request, "build_opener", refuse)
+    monkeypatch.setattr(socket.socket, "connect", refuse)

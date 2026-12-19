@@ -54,5 +54,8 @@ def test_the_pipeline_runs_on_synthetic_data(
     d = store.load("describe", cfg, inputs=download.checksums())
     assert d.facts["items"] == 6
     assert set(data.inputs) == {"retail", "lines"}
+    m = store.load("mine", cfg, inputs=download.checksums())
+    assert set(m.tables["counts"]["set"]) == {"dev_train", "final_train", "early", "late"}
+    assert "rules kept at confidence" in out
     # 4 item slots in the 2 test baskets with 2+ items; 99999 was never sold before
     assert d.facts["test_new"]["new_item_share"] == pytest.approx(1 / 4)

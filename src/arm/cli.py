@@ -15,7 +15,7 @@ from pathlib import Path
 
 import polars as pl
 
-from . import config, describe, store, tracking
+from . import config, describe, mine, store, tracking
 from .data import DataError, checks, clean, download
 
 Command = Callable[[config.Config, argparse.Namespace], int]
@@ -117,8 +117,29 @@ def _cmd_describe(cfg: config.Config, _: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_mine(cfg: config.Config, _: argparse.Namespace) -> int:
+    with tracking.track("mine", cfg) as run:
+        b = _data(cfg, run).tables["baskets"]
+        tables, facts = mine.run(b, cfg)
+        path = store.save("mine", cfg, tables, facts, inputs=run.inputs)
+        run.output(path)
+        run.log(rules_saved=tables["rules"].height)
+    sweep = tables["sweep"].filter(pl.col("min_confidence") == min(cfg.mine.min_confidences))
+    for row in tables["counts"].iter_rows(named=True):
+        kept = sweep.filter(
+            (pl.col("set") == row["set"]) & (pl.col("min_support") == row["min_support"])
+        ).row(0, named=True)
+        print(
+            f"{row['set']} @ support {row['min_support']:g}: {row['frequent_items']:,} items, "
+            f"{row['frequent_pairs']:,} pairs, {row['frequent_triples']:,} triples; "
+            f"{kept['rules_kept']:,} rules kept at confidence {kept['min_confidence']:g} "
+            f"({kept['removed_by_test']:,} removed by the test)"
+        )
+    return 0
+
+
 # Stages run by `arm all`, in order.
-PIPELINE: tuple[str, ...] = ("data", "describe")
+PIPELINE: tuple[str, ...] = ("data", "describe", "mine")
 
 
 def _cmd_all(cfg: config.Config, args: argparse.Namespace) -> int:
@@ -135,6 +156,7 @@ STAGES: dict[str, tuple[Command, str]] = {
     "download": (_cmd_download, "fetch UCI Online Retail II and check its checksum"),
     "data": (_cmd_data, "clean the lines into baskets and check them"),
     "describe": (_cmd_describe, "basket sizes, volume, popularity and periods"),
+    "mine": (_cmd_mine, "itemsets and rules for every period and threshold"),
     "all": (_cmd_all, "run every stage in order"),
 }
 

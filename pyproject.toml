@@ -54,7 +54,9 @@ addopts = "-q --strict-markers"
 
 [dependency-groups]
 dev = [
+    "mlxtend>=0.25.0",
     "mypy>=2.5.0",
+    "pandas>=3.1.2",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
     "xlsxwriter>=3.3.6",
